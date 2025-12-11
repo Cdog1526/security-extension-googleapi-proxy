@@ -1,26 +1,70 @@
-/**
- * Welcome to Cloudflare Workers! This is your first worker.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
+/// <reference types="node" />
+
+export interface Env {
+  GOOGLE_SAFE_BROWSING_KEY: string;
+  PROXY_SECRET: string;
+}
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		const url = new URL(request.url);
-		switch (url.pathname) {
-			case '/message':
-				return new Response('Hello, World!');
-			case '/random':
-				return new Response(crypto.randomUUID());
-			default:
-				return new Response('Not Found', { status: 404 });
-		}
-	},
-} satisfies ExportedHandler<Env>;
+  async fetch(request : Request, env : Env) {
+	const apiKey = env.GOOGLE_SAFE_BROWSING_KEY;
+    if (request.method !== "POST") {
+      return new Response("Use POST", { status: 405 });
+    }
+
+    const body = await request.json();
+    if (!body || typeof body !== 'object' || !('url' in body)) {
+      return new Response("Invalid request body", { status: 400 });
+    }
+    
+    const { url } = body as { url: string };
+    if (!url) {
+      return new Response("Missing url", { status: 400 });
+    }
+
+	const reqSecret = request.headers.get("X-Proxy-Secret");
+	if (!reqSecret || reqSecret !== env.PROXY_SECRET) {
+		return new Response("Unauthorized", { status: 401 });
+	}
+
+    // Build request for Google Safe Browsing API
+    const googleReq = {
+      client: {
+        clientId: "your-extension",
+        clientVersion: "1.0"
+      },
+      threatInfo: {
+        threatTypes: [
+          "MALWARE",
+          "SOCIAL_ENGINEERING",
+          "UNWANTED_SOFTWARE",
+          "POTENTIALLY_HARMFUL_APPLICATION"
+        ],
+        platformTypes: ["ANY_PLATFORM"],
+        threatEntryTypes: ["URL"],
+        threatEntries: [{ url }]
+      }
+    };
+
+    const res = await fetch(
+      "https://safebrowsing.googleapis.com/v4/threatMatches:find?key=" +
+        apiKey,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(googleReq)
+      }
+    );
+
+    // Pass Google’s result directly through
+    const data = await res.json();
+
+    return new Response(JSON.stringify(data), {
+      headers: {
+        "Content-Type": "application/json",
+        // allow your extension to call it
+        "Access-Control-Allow-Origin": "*"
+      }
+    });
+  }
+};
