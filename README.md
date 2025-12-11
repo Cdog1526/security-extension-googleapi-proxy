@@ -2,7 +2,7 @@ This project deploys a tiny proxy server that routes requests from my extensions
 
 Since it's using my API key, I have it set up so that you need to pass in a secret as part of the call. PROXY_SECRET
 Speaking of calling,
-const res = await fetch("https://your-worker-domain.workers.dev", {
+const res = await fetch("https://safe-browsing-proxy.cdog1526-adblock.workers.dev", {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
